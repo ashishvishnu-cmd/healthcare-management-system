@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+
+{% block title %}Login - Healthcare System{% endblock %}
+
+{% block content %}
+<div class="auth-container">
+    <div class="auth-box">
+        <h2>Login</h2>
+        <form id="loginForm">
+            <div class="form-group">
+                <label for="email">Email:</label>
+                <input type="email" id="email" name="email" required>
+            </div>
+            
+            <div class="form-group">
+                <label for="password">Password:</label>
+                <input type="password" id="password" name="password" required>
+            </div>
+            
+            <button type="submit" class="btn btn-primary">Login</button>
+        </form>
+        
+        <div id="message" class="message"></div>
+        
+        <p class="auth-link">
+            Don't have an account? <a href="/register">Register here</a>
+        </p>
+        
+        <!-- VULNERABLE: Displaying default credentials -->
+        <div class="test-credentials">
+            <h4>Test Accounts:</h4>
+            <p>Admin: admin@hospital.com / admin123</p>
+            <p>Doctor: dr.smith@hospital.com / doctor123</p>
+            <p>Patient: patient@email.com / patient123</p>
+        </div>
+    </div>
+</div>
+
+<script>
+// VULNERABLE: Client-side authentication logic
+document.getElementById('loginForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    
+    const email = document.getElementById('email').value;
+    const password = document.getElementById('password').value;
+    
+    try {
+        const response = await fetch('/api/auth/login', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({ email, password })
+        });
+        
+        const data = await response.json();
+        
+        if (response.ok) {
+            // VULNERABLE: Storing token in localStorage (XSS risk)
+            localStorage.setItem('token', data.token);
+            localStorage.setItem('user', JSON.stringify(data.user));
+            
+            document.getElementById('message').innerHTML = '<p class="success">Login successful! Redirecting...</p>';
+            
+            setTimeout(() => {
+                window.location.href = '/dashboard';
+            }, 1000);
+        } else {
+            document.getElementById('message').innerHTML = '<p class="error">' + data.error + '</p>';
+        }
+    } catch (error) {
+        // VULNERABLE: Exposing error details
+        document.getElementById('message').innerHTML = '<p class="error">Error: ' + error.message + '</p>';
+    }
+});
+</script>
+{% endblock %}

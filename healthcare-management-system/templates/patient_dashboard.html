@@ -1,0 +1,898 @@
+{% extends "base.html" %}
+
+{% block title %}Patient Dashboard{% endblock %}
+
+{% block nav_links %}
+<a href="/dashboard">Dashboard</a>
+<a href="#" onclick="logout()">Logout</a>
+{% endblock %}
+
+{% block content %}
+<div class="dashboard">
+    <div class="dashboard-header">
+        <h2>Patient Dashboard</h2>
+        <p>Welcome, <span id="patientName"></span></p>
+    </div>
+    
+    <div class="dashboard-grid">
+        <!-- My Profile Card -->
+        <div class="card">
+            <div class="card-header">
+                <h3>👤 My Profile</h3>
+                <button onclick="showEditProfileModal()" class="btn btn-secondary btn-sm">Edit Profile</button>
+            </div>
+            <div id="patientProfile" class="profile-content">
+                <div class="loading">Loading profile...</div>
+            </div>
+        </div>
+        
+        <!-- My Appointments Card -->
+        <div class="card">
+            <div class="card-header">
+                <h3>📅 My Appointments</h3>
+                <button onclick="showBookAppointmentModal()" class="btn btn-primary btn-sm">Book Appointment</button>
+            </div>
+            <div id="appointmentsList" class="appointments-content">
+                <div class="loading">Loading appointments...</div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Available Doctors -->
+    <div class="card doctors-section">
+        <h3>👨‍⚕️ Available Doctors</h3>
+        <div class="search-box">
+            <input type="text" id="doctorSearchInput" placeholder="Search by specialization (e.g., Cardiology, Dermatology)...">
+            <button onclick="searchDoctors()" class="btn btn-primary">Search</button>
+        </div>
+        <div id="doctorsList"></div>
+    </div>
+</div>
+
+<!-- Edit Profile Modal -->
+<div id="editProfileModal" class="modal">
+    <div class="modal-content">
+        <span class="close" onclick="closeModal('editProfileModal')">&times;</span>
+        <h3>Edit Profile</h3>
+        <form id="editProfileForm">
+            <div class="form-group">
+                <label>Date of Birth:</label>
+                <input type="date" id="edit_dob" name="date_of_birth">
+            </div>
+            <div class="form-group">
+                <label>Gender:</label>
+                <select id="edit_gender" name="gender">
+                    <option value="">Select Gender</option>
+                    <option value="male">Male</option>
+                    <option value="female">Female</option>
+                    <option value="other">Other</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label>Phone:</label>
+                <input type="tel" id="edit_phone" name="phone" placeholder="+1234567890">
+            </div>
+            <div class="form-group">
+                <label>Address:</label>
+                <textarea id="edit_address" name="address" rows="3" placeholder="Enter your complete address"></textarea>
+            </div>
+            <div class="form-group">
+                <label>Blood Group:</label>
+                <select id="edit_blood_group" name="blood_group">
+                    <option value="">Select Blood Group</option>
+                    <option value="A+">A+</option>
+                    <option value="A-">A-</option>
+                    <option value="B+">B+</option>
+                    <option value="B-">B-</option>
+                    <option value="AB+">AB+</option>
+                    <option value="AB-">AB-</option>
+                    <option value="O+">O+</option>
+                    <option value="O-">O-</option>
+                </select>
+            </div>
+            <button type="submit" class="btn btn-primary">Update Profile</button>
+        </form>
+        <div id="editMessage"></div>
+    </div>
+</div>
+
+<!-- Book Appointment Modal -->
+<div id="bookAppointmentModal" class="modal">
+    <div class="modal-content">
+        <span class="close" onclick="closeModal('bookAppointmentModal')">&times;</span>
+        <h3>Book Appointment</h3>
+        <form id="bookAppointmentForm">
+            <div class="form-group">
+                <label>Select Doctor:</label>
+                <select id="appointment_doctor_id" name="doctor_id" required>
+                    <option value="">Loading doctors...</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label>Date:</label>
+                <input type="date" id="appointment_date" name="appointment_date" required min="">
+            </div>
+            <div class="form-group">
+                <label>Time:</label>
+                <input type="time" id="appointment_time" name="appointment_time" required>
+            </div>
+            <div class="form-group">
+                <label>Reason for Visit:</label>
+                <textarea id="appointment_reason" name="reason" rows="3" required placeholder="Describe your symptoms or reason for consultation"></textarea>
+            </div>
+            <button type="submit" class="btn btn-primary">Book Appointment</button>
+        </form>
+        <div id="bookingMessage"></div>
+    </div>
+</div>
+
+<script>
+const token = localStorage.getItem('token');
+const user = JSON.parse(localStorage.getItem('user'));
+
+// VULNERABLE: Client-side only authorization
+if (!user || user.role !== 'patient') {
+    alert('Access Denied: Patient privileges required');
+    window.location.href = '/';
+}
+
+document.getElementById('patientName').textContent = user.full_name;
+
+// Set minimum date for appointments (today)
+const today = new Date().toISOString().split('T')[0];
+document.addEventListener('DOMContentLoaded', () => {
+    const dateInput = document.getElementById('appointment_date');
+    if (dateInput) {
+        dateInput.setAttribute('min', today);
+    }
+});
+
+let currentPatientData = null;
+
+// Load patient profile data
+async function loadPatientData() {
+    try {
+        // First, get all patients to find our patient_id
+        const response = await fetch('/api/patients', {
+            headers: {
+                'Authorization': 'Bearer ' + token
+            }
+        });
+        
+        const patients = await response.json();
+        
+        // Find current user's patient record
+        const currentPatient = patients.find(p => p.email === user.email);
+        
+        if (currentPatient) {
+            currentPatientData = currentPatient;
+            
+            document.getElementById('patientProfile').innerHTML = `
+                <div class="profile-grid">
+                    <div class="profile-item">
+                        <span class="profile-label">Name:</span>
+                        <span class="profile-value">${currentPatient.full_name || 'N/A'}</span>
+                    </div>
+                    <div class="profile-item">
+                        <span class="profile-label">Email:</span>
+                        <span class="profile-value">${currentPatient.email}</span>
+                    </div>
+                    <div class="profile-item">
+                        <span class="profile-label">Date of Birth:</span>
+                        <span class="profile-value">${currentPatient.date_of_birth ? new Date(currentPatient.date_of_birth).toLocaleDateString() : 'Not set'}</span>
+                    </div>
+                    <div class="profile-item">
+                        <span class="profile-label">Gender:</span>
+                        <span class="profile-value">${currentPatient.gender ? currentPatient.gender.charAt(0).toUpperCase() + currentPatient.gender.slice(1) : 'Not set'}</span>
+                    </div>
+                    <div class="profile-item">
+                        <span class="profile-label">Blood Group:</span>
+                        <span class="profile-value">${currentPatient.blood_group || 'Not set'}</span>
+                    </div>
+                    <div class="profile-item">
+                        <span class="profile-label">Phone:</span>
+                        <span class="profile-value">${currentPatient.phone || 'Not set'}</span>
+                    </div>
+                    <div class="profile-item full-width">
+                        <span class="profile-label">Address:</span>
+                        <span class="profile-value">${currentPatient.address || 'Not set'}</span>
+                    </div>
+                </div>
+            `;
+            
+            // Load appointments for this patient
+            loadAppointments(currentPatient.patient_id);
+        } else {
+            document.getElementById('patientProfile').innerHTML = '<p class="error">Profile not found</p>';
+        }
+    } catch (error) {
+        console.error('Error loading patient data:', error);
+        document.getElementById('patientProfile').innerHTML = '<p class="error">Error loading profile. Please refresh the page.</p>';
+    }
+}
+
+// Load appointments
+async function loadAppointments(patientId) {
+    try {
+        const response = await fetch('/api/appointments', {
+            headers: {
+                'Authorization': 'Bearer ' + token
+            }
+        });
+        
+        const appointments = await response.json();
+        
+        // Filter appointments for current patient
+        const myAppointments = appointments.filter(a => a.patient_id === patientId);
+        
+        if (myAppointments.length > 0) {
+            // Sort by date (most recent first)
+            myAppointments.sort((a, b) => new Date(b.appointment_date) - new Date(a.appointment_date));
+            
+            let html = '<div class="appointments-list">';
+            myAppointments.forEach(apt => {
+                const aptDate = new Date(apt.appointment_date).toLocaleDateString();
+                html += `
+                    <div class="appointment-card status-${apt.status}">
+                        <div class="appointment-header">
+                            <span class="appointment-date">📅 ${aptDate} at ${apt.appointment_time}</span>
+                            <span class="status-badge status-${apt.status}">${apt.status}</span>
+                        </div>
+                        <div class="appointment-details">
+                            <p><strong>Doctor:</strong> Dr. ${apt.doctor_name}</p>
+                            <p><strong>Specialization:</strong> ${apt.specialization}</p>
+                            <p><strong>Reason:</strong> ${apt.reason || 'N/A'}</p>
+                        </div>
+                        ${apt.status === 'scheduled' ? `
+                            <button onclick="cancelAppointment(${apt.id})" class="btn btn-danger btn-sm">Cancel Appointment</button>
+                        ` : ''}
+                    </div>
+                `;
+            });
+            html += '</div>';
+            document.getElementById('appointmentsList').innerHTML = html;
+        } else {
+            document.getElementById('appointmentsList').innerHTML = '<p class="no-data">No appointments booked yet. Click "Book Appointment" to schedule your first visit.</p>';
+        }
+    } catch (error) {
+        console.error('Error loading appointments:', error);
+        document.getElementById('appointmentsList').innerHTML = '<p class="error">Error loading appointments</p>';
+    }
+}
+
+// Show edit profile modal
+function showEditProfileModal() {
+    if (currentPatientData) {
+        document.getElementById('edit_dob').value = currentPatientData.date_of_birth || '';
+        document.getElementById('edit_gender').value = currentPatientData.gender || '';
+        document.getElementById('edit_phone').value = currentPatientData.phone || '';
+        document.getElementById('edit_address').value = currentPatientData.address || '';
+        document.getElementById('edit_blood_group').value = currentPatientData.blood_group || '';
+    }
+    document.getElementById('editProfileModal').style.display = 'block';
+}
+
+// Handle edit profile form submission - UPDATE operation
+document.getElementById('editProfileForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    
+    const formData = {
+        date_of_birth: document.getElementById('edit_dob').value,
+        gender: document.getElementById('edit_gender').value,
+        phone: document.getElementById('edit_phone').value,
+        address: document.getElementById('edit_address').value,
+        blood_group: document.getElementById('edit_blood_group').value
+    };
+    
+    try {
+        // VULNERABLE: Client can manipulate patient_id
+        const response = await fetch(`/api/patient/${currentPatientData.patient_id}`, {
+            method: 'PUT',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': 'Bearer ' + token
+            },
+            body: JSON.stringify(formData)
+        });
+        
+        const data = await response.json();
+        
+        if (response.ok) {
+            document.getElementById('editMessage').innerHTML = '<p class="success">✓ ' + data.message + '</p>';
+            setTimeout(() => {
+                closeModal('editProfileModal');
+                document.getElementById('editMessage').innerHTML = '';
+                loadPatientData(); // Reload data
+            }, 1500);
+        } else {
+            document.getElementById('editMessage').innerHTML = '<p class="error">✗ ' + data.error + '</p>';
+        }
+    } catch (error) {
+        document.getElementById('editMessage').innerHTML = '<p class="error">✗ Error: ' + error.message + '</p>';
+    }
+});
+
+// Show book appointment modal
+async function showBookAppointmentModal() {
+    // Load doctors list
+    try {
+        const response = await fetch('/api/doctors', {
+            headers: {
+                'Authorization': 'Bearer ' + token
+            }
+        });
+        
+        const doctors = await response.json();
+        
+        let options = '<option value="">Select a doctor</option>';
+        doctors.forEach(doc => {
+            options += `<option value="${doc.doctor_id}">${doc.full_name} - ${doc.specialization} ($${doc.consultation_fee})</option>`;
+        });
+        
+        document.getElementById('appointment_doctor_id').innerHTML = options;
+        document.getElementById('bookAppointmentModal').style.display = 'block';
+    } catch (error) {
+        console.error('Error loading doctors:', error);
+        alert('Error loading doctors list. Please try again.');
+    }
+}
+
+// Handle book appointment form - CREATE operation
+document.getElementById('bookAppointmentForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    
+    const formData = {
+        patient_id: currentPatientData.patient_id,
+        doctor_id: document.getElementById('appointment_doctor_id').value,
+        appointment_date: document.getElementById('appointment_date').value,
+        appointment_time: document.getElementById('appointment_time').value,
+        reason: document.getElementById('appointment_reason').value
+    };
+    
+    try {
+        const response = await fetch('/api/appointment', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': 'Bearer ' + token
+            },
+            body: JSON.stringify(formData)
+        });
+        
+        const data = await response.json();
+        
+        if (response.ok) {
+            document.getElementById('bookingMessage').innerHTML = '<p class="success">✓ ' + data.message + '</p>';
+            document.getElementById('bookAppointmentForm').reset();
+            setTimeout(() => {
+                closeModal('bookAppointmentModal');
+                document.getElementById('bookingMessage').innerHTML = '';
+                loadPatientData(); // Reload to show new appointment
+            }, 1500);
+        } else {
+            document.getElementById('bookingMessage').innerHTML = '<p class="error">✗ ' + data.error + '</p>';
+        }
+    } catch (error) {
+        document.getElementById('bookingMessage').innerHTML = '<p class="error">✗ Error: ' + error.message + '</p>';
+    }
+});
+
+// Cancel appointment - DELETE operation
+async function cancelAppointment(appointmentId) {
+    if (confirm('Are you sure you want to cancel this appointment?')) {
+        try {
+            const response = await fetch(`/api/appointment/${appointmentId}/cancel`, {
+                method: 'PUT',
+                headers: {
+                    'Authorization': 'Bearer ' + token
+                }
+            });
+            
+            const data = await response.json();
+            
+            if (response.ok) {
+                alert('✓ ' + data.message);
+                loadPatientData(); // Reload data
+            } else {
+                alert('✗ Error: ' + data.error);
+            }
+        } catch (error) {
+            alert('✗ Error cancelling appointment: ' + error.message);
+        }
+    }
+}
+
+// Search doctors
+async function searchDoctors() {
+    const specialization = document.getElementById('doctorSearchInput').value.trim();
+    
+    if (!specialization) {
+        // Load all doctors if search is empty
+        loadAllDoctors();
+        return;
+    }
+    
+    try {
+        const response = await fetch(`/api/doctor/search?specialization=${encodeURIComponent(specialization)}`, {
+            headers: {
+                'Authorization': 'Bearer ' + token
+            }
+        });
+        
+        const doctors = await response.json();
+        displayDoctors(doctors);
+    } catch (error) {
+        console.error('Search error:', error);
+        document.getElementById('doctorsList').innerHTML = '<p class="error">Error searching doctors</p>';
+    }
+}
+
+// Load all doctors
+async function loadAllDoctors() {
+    try {
+        const response = await fetch('/api/doctors', {
+            headers: {
+                'Authorization': 'Bearer ' + token
+            }
+        });
+        
+        const doctors = await response.json();
+        displayDoctors(doctors);
+    } catch (error) {
+        console.error('Error loading doctors:', error);
+    }
+}
+
+// Display doctors in a table
+function displayDoctors(doctors) {
+    if (Array.isArray(doctors) && doctors.length > 0) {
+        let html = '<div class="doctors-grid">';
+        doctors.forEach(doc => {
+            html += `
+                <div class="doctor-card">
+                    <h4>Dr. ${doc.full_name}</h4>
+                    <p class="specialization">${doc.specialization}</p>
+                    <div class="doctor-details">
+                        <p><strong>Experience:</strong> ${doc.experience_years} years</p>
+                        <p><strong>Consultation Fee:</strong> $${doc.consultation_fee}</p>
+                        ${doc.qualification ? `<p><strong>Qualification:</strong> ${doc.qualification}</p>` : ''}
+                    </div>
+                </div>
+            `;
+        });
+        html += '</div>';
+        document.getElementById('doctorsList').innerHTML = html;
+    } else {
+        document.getElementById('doctorsList').innerHTML = '<p class="no-data">No doctors found</p>';
+    }
+}
+
+// Allow search on Enter key
+document.getElementById('doctorSearchInput').addEventListener('keypress', function(e) {
+    if (e.key === 'Enter') {
+        searchDoctors();
+    }
+});
+
+// Modal functions
+function closeModal(modalId) {
+    document.getElementById(modalId).style.display = 'none';
+}
+
+// Close modal when clicking outside
+window.onclick = function(event) {
+    if (event.target.classList.contains('modal')) {
+        event.target.style.display = 'none';
+    }
+}
+
+// Logout function - VULNERABLE: Only clears client-side
+function logout() {
+    if (confirm('Are you sure you want to logout?')) {
+        fetch('/api/auth/logout', {
+            method: 'POST',
+            headers: {
+                'Authorization': 'Bearer ' + token
+            }
+        }).then(() => {
+            localStorage.clear();
+            sessionStorage.clear();
+            window.location.href = '/';
+        }).catch(() => {
+            // Even if server logout fails, clear client-side
+            localStorage.clear();
+            sessionStorage.clear();
+            window.location.href = '/';
+        });
+    }
+}
+
+// Load data on page load
+loadPatientData();
+loadAllDoctors(); // Load all doctors initially
+</script>
+
+<style>
+.dashboard {
+    max-width: 1400px;
+    margin: 0 auto;
+    padding: 2rem;
+}
+
+.dashboard-header {
+    margin-bottom: 2rem;
+}
+
+.dashboard-header h2 {
+    color: #2d3748;
+    margin-bottom: 0.5rem;
+}
+
+.dashboard-header p {
+    color: #718096;
+    font-size: 1.1rem;
+}
+
+/* Dashboard Grid */
+.dashboard-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(450px, 1fr));
+    gap: 2rem;
+    margin-bottom: 2rem;
+}
+
+/* Cards */
+.card {
+    background: white;
+    padding: 1.5rem;
+    border-radius: 1rem;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+}
+
+.card-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 1rem;
+    padding-bottom: 1rem;
+    border-bottom: 2px solid #e2e8f0;
+}
+
+.card-header h3 {
+    margin: 0;
+    color: #2d3748;
+}
+
+/* Profile Content */
+.profile-content {
+    min-height: 100px;
+}
+
+.profile-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 1rem;
+}
+
+.profile-item {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+
+.profile-item.full-width {
+    grid-column: 1 / -1;
+}
+
+.profile-label {
+    font-weight: 600;
+    color: #4a5568;
+    font-size: 0.9rem;
+}
+
+.profile-value {
+    color: #2d3748;
+    font-size: 1rem;
+}
+
+/* Appointments */
+.appointments-content {
+    min-height: 100px;
+}
+
+.appointments-list {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+}
+
+.appointment-card {
+    padding: 1rem;
+    border-radius: 0.5rem;
+    border-left: 4px solid #667eea;
+    background: #f7fafc;
+}
+
+.appointment-card.status-completed {
+    border-left-color: #48bb78;
+    background: #f0fff4;
+}
+
+.appointment-card.status-cancelled {
+    border-left-color: #f56565;
+    background: #fff5f5;
+}
+
+.appointment-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 0.75rem;
+}
+
+.appointment-date {
+    font-weight: 600;
+    color: #2d3748;
+}
+
+.status-badge {
+    padding: 0.25rem 0.75rem;
+    border-radius: 1rem;
+    font-size: 0.85rem;
+    font-weight: 600;
+    text-transform: capitalize;
+}
+
+.status-badge.status-scheduled {
+    background: #667eea;
+    color: white;
+}
+
+.status-badge.status-completed {
+    background: #48bb78;
+    color: white;
+}
+
+.status-badge.status-cancelled {
+    background: #f56565;
+    color: white;
+}
+
+.appointment-details p {
+    margin: 0.5rem 0;
+    color: #4a5568;
+}
+
+/* Doctors Section */
+.doctors-section {
+    margin-top: 2rem;
+}
+
+.search-box {
+    display: flex;
+    gap: 1rem;
+    margin: 1rem 0;
+}
+
+.search-box input {
+    flex: 1;
+    padding: 0.75rem;
+    border: 2px solid #e2e8f0;
+    border-radius: 0.5rem;
+    font-size: 1rem;
+}
+
+.search-box input:focus {
+    outline: none;
+    border-color: #667eea;
+}
+
+.doctors-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 1.5rem;
+    margin-top: 1.5rem;
+}
+
+.doctor-card {
+    padding: 1.5rem;
+    border: 2px solid #e2e8f0;
+    border-radius: 0.75rem;
+    transition: all 0.2s;
+}
+
+.doctor-card:hover {
+    border-color: #667eea;
+    box-shadow: 0 4px 12px rgba(102, 126, 234, 0.2);
+    transform: translateY(-2px);
+}
+
+.doctor-card h4 {
+    margin: 0 0 0.5rem 0;
+    color: #2d3748;
+}
+
+.doctor-card .specialization {
+    color: #667eea;
+    font-weight: 600;
+    margin-bottom: 1rem;
+}
+
+.doctor-details p {
+    margin: 0.5rem 0;
+    color: #4a5568;
+    font-size: 0.95rem;
+}
+
+/* Buttons */
+.btn {
+    padding: 0.75rem 1.5rem;
+    border: none;
+    border-radius: 0.5rem;
+    cursor: pointer;
+    font-size: 1rem;
+    font-weight: 500;
+    transition: all 0.2s;
+}
+
+.btn-sm {
+    padding: 0.5rem 1rem;
+    font-size: 0.9rem;
+}
+
+.btn-primary {
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    color: white;
+}
+
+.btn-primary:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4);
+}
+
+.btn-secondary {
+    background: #f7fafc;
+    color: #4a5568;
+    border: 1px solid #e2e8f0;
+}
+
+.btn-secondary:hover {
+    background: #edf2f7;
+}
+
+.btn-danger {
+    background: #f56565;
+    color: white;
+}
+
+.btn-danger:hover {
+    background: #e53e3e;
+}
+
+/* Modal */
+.modal {
+    display: none;
+    position: fixed;
+    z-index: 1000;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    background-color: rgba(0, 0, 0, 0.5);
+    overflow-y: auto;
+}
+
+.modal-content {
+    background-color: white;
+    margin: 3% auto;
+    padding: 2rem;
+    border-radius: 1rem;
+    width: 90%;
+    max-width: 600px;
+    max-height: 85vh;
+    overflow-y: auto;
+}
+
+.close {
+    color: #aaa;
+    float: right;
+    font-size: 28px;
+    font-weight: bold;
+    cursor: pointer;
+    line-height: 20px;
+}
+
+.close:hover {
+    color: #000;
+}
+
+/* Form Groups */
+.form-group {
+    margin-bottom: 1.5rem;
+}
+
+.form-group label {
+    display: block;
+    margin-bottom: 0.5rem;
+    color: #2d3748;
+    font-weight: 600;
+}
+
+.form-group input,
+.form-group select,
+.form-group textarea {
+    width: 100%;
+    padding: 0.75rem;
+    border: 2px solid #e2e8f0;
+    border-radius: 0.5rem;
+    font-size: 1rem;
+    font-family: inherit;
+}
+
+.form-group input:focus,
+.form-group select:focus,
+.form-group textarea:focus {
+    outline: none;
+    border-color: #667eea;
+}
+
+/* Messages */
+.loading {
+    text-align: center;
+    padding: 2rem;
+    color: #718096;
+}
+
+.error {
+    color: #e53e3e;
+    padding: 1rem;
+    background: #fff5f5;
+    border-radius: 0.5rem;
+    border-left: 4px solid #e53e3e;
+}
+
+.success {
+    color: #38a169;
+    padding: 1rem;
+    background: #f0fff4;
+    border-radius: 0.5rem;
+    border-left: 4px solid #38a169;
+}
+
+.no-data {
+    text-align: center;
+    padding: 2rem;
+    color: #718096;
+    font-style: italic;
+}
+
+/* Responsive */
+@media (max-width: 768px) {
+    .dashboard {
+        padding: 1rem;
+    }
+    
+    .dashboard-grid {
+        grid-template-columns: 1fr;
+    }
+    
+    .search-box {
+        flex-direction: column;
+    }
+    
+    .card-header {
+        flex-direction: column;
+        gap: 1rem;
+        align-items: flex-start;
+    }
+    
+    .doctors-grid {
+        grid-template-columns: 1fr;
+    }
+    
+    .profile-grid {
+        grid-template-columns: 1fr;
+    }
+}
+</style>
+{% endblock %}
