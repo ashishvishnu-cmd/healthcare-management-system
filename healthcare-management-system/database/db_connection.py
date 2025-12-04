@@ -81,7 +81,6 @@ class Database:
             # Fetch first row
             result = cursor.fetchone()
 
-            # 🔥 IMPORTANT:
             # Drain remaining rows to prevent:
             # "Unread result found" when SQL injection returns multiple rows
             try:
